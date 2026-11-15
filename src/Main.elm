@@ -19,12 +19,16 @@ import List.Extra
 
 {- TODO
    distinguish components visually (color, alpha)
-   find optimal sample count
-   make sample count stable (moving to 100 makes it go crazy, I think because the frequencies are off)
+   fade trace out until just before loop
+   check visibility to stop waiting for mouse up when page changes
+   minify 0 Hz component?
+   find optimal sample count (current appraoch with modBy might be weird given the next lowest power of 2)
+   sample uniformly from jump to end (drawing three sides of a square should give the same results as drawing four)
    make it fullscreen
    multiple paths
-   options to zoom, follow, disable circles
+   options to control speed, zoom, follow, disable circles
    upload SVG
+   clean up code
 -}
 
 
@@ -98,26 +102,23 @@ calculateEpicycles drawn =
             List.map (\( x, y ) -> { re = x - width / 2, im = y - height / 2 }) drawn
 
         samples =
-            Debug.log "samples" <|
-                (points
-                    |> List.Extra.removeIfIndex (\i -> modBy (List.length points // sampleCount) i /= 0)
-                    |> List.take sampleCount
-                )
-
-        _ =
-            Debug.log "samplesLength" <| length samples
+            points
+                |> List.Extra.removeIfIndex (\i -> modBy (List.length points // sampleCount) i /= 0)
+                |> List.take sampleCount
 
         sampleCount =
-            32
+            logBase 2 (List.length points |> toFloat)
+                |> floor
+                |> (\n -> 2 ^ n)
 
         transformed =
-            Debug.log "fft" (fft samples |> List.map (divideByReal (length samples |> toFloat)))
+            fft samples |> List.map (divideByReal (sampleCount |> toFloat))
 
         ordered =
             List.drop (sampleCount // 2) transformed ++ List.take (sampleCount // 2) transformed
 
         withFreqs =
-            List.indexedMap (\i freq -> Debug.log "withFreqs" ( i - sampleCount // 2, freq )) ordered
+            List.indexedMap (\i freq -> ( i - sampleCount // 2, freq )) ordered
 
         epicycles =
             List.map
@@ -145,7 +146,7 @@ update msg model =
             ( { model | epicycles = step model.epicycles, traced = List.take 1000 ((render model.epicycles |> Tuple.second) :: model.traced) }, Cmd.none )
 
         MouseDown ->
-            ( { model | isMouseDown = True, drawn = [], traced = [] }, Cmd.none )
+            ( { model | isMouseDown = True, drawn = [], traced = [], epicycles = [] }, Cmd.none )
 
         MouseUp ->
             ( { model | isMouseDown = False, epicycles = calculateEpicycles (drawnToPeriodic model.drawn) }, Cmd.none )
