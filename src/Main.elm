@@ -2,12 +2,12 @@ module Main exposing (main)
 
 import Browser
 import Browser.Events exposing (onAnimationFrame)
-import Canvas exposing (Point, group, lineTo, path, rect, shapes)
+import Canvas exposing (Point, group, lineTo, path, rect)
 import Canvas.Settings exposing (fill, stroke)
 import Canvas.Settings.Advanced exposing (transform, translate)
-import Color exposing (black, rgba)
+import Color exposing (Color, black, blue, red, rgba, toRgba)
 import Complex exposing (divideByReal)
-import Epicycles exposing (Epicycle, render, step)
+import Epicycles exposing (Epicycle, step)
 import FFT exposing (fft)
 import Html exposing (Html)
 import Html.Events exposing (on, onMouseDown, onMouseUp)
@@ -18,7 +18,6 @@ import List.Extra
 
 
 {- TODO
-   distinguish components visually (color, alpha)
    fade trace out until just before loop
    check visibility to stop waiting for mouse up when page changes
    minify 0 Hz component?
@@ -33,7 +32,7 @@ import List.Extra
 
 
 type alias Model =
-    { epicycles : List Epicycle
+    { epicycles : Maybe (List Epicycle)
     , isMouseDown : Bool
     , drawn : List ( Int, Int )
     , traced : List Point
@@ -41,7 +40,7 @@ type alias Model =
 
 
 type Msg
-    = Tick
+    = Tick (List Epicycle)
     | MouseDown
     | MouseUp
     | MouseMoved { offsetX : Int, offsetY : Int }
@@ -58,8 +57,13 @@ main =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
-    onAnimationFrame (\_ -> Tick)
+subscriptions model =
+    case model.epicycles of
+        Nothing ->
+            Sub.none
+
+        Just epicycles ->
+            onAnimationFrame (\_ -> Tick epicycles)
 
 
 square =
@@ -70,7 +74,7 @@ square =
 
 init : flags -> ( Model, Cmd Msg )
 init _ =
-    ( { epicycles = []
+    ( { epicycles = Nothing
       , isMouseDown = False
       , drawn = []
       , traced = []
@@ -142,14 +146,14 @@ calculateEpicycles drawn =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        Tick ->
-            ( { model | epicycles = step model.epicycles, traced = List.take 1000 ((render model.epicycles |> Tuple.second) :: model.traced) }, Cmd.none )
+        Tick epicycles ->
+            ( { model | epicycles = Just <| step epicycles, traced = List.take 1000 (Epicycles.endpoint epicycles :: model.traced) }, Cmd.none )
 
         MouseDown ->
-            ( { model | isMouseDown = True, drawn = [], traced = [], epicycles = [] }, Cmd.none )
+            ( { model | isMouseDown = True, drawn = [], traced = [], epicycles = Nothing }, Cmd.none )
 
         MouseUp ->
-            ( { model | isMouseDown = False, epicycles = calculateEpicycles (drawnToPeriodic model.drawn) }, Cmd.none )
+            ( { model | isMouseDown = False, epicycles = Just <| calculateEpicycles (drawnToPeriodic model.drawn) }, Cmd.none )
 
         MouseMoved { offsetX, offsetY } ->
             if model.isMouseDown then
@@ -183,19 +187,41 @@ view : Model -> Html Msg
 view model =
     Canvas.toHtml ( width, height )
         [ onMouseDown MouseDown, onMouseUp MouseUp, on "mousemove" mouseMoveDecoder ]
-        [ shapes [ fill Color.white ] [ rect ( 0, 0 ) width height ]
+        [ Canvas.shapes [ fill Color.white ] [ rect ( 0, 0 ) width height ]
         , group [ transform [ translate (width / 2) (height / 2) ] ]
-            [ render model.epicycles |> Tuple.first
-            , shapes [ fill <| rgba 1 1 1 0, stroke black ]
-                (case model.traced of
-                    [] ->
-                        []
+            ((case model.epicycles of
+                Nothing ->
+                    []
 
-                    p :: ps ->
-                        [ path p (List.map lineTo ps) ]
+                Just epicycles ->
+                    let
+                        { circles, lines } =
+                            Epicycles.shapes epicycles
+                    in
+                    [ Canvas.shapes [ fill transparent, stroke <| setOpacity black 0.5 ] circles
+                    , Canvas.shapes [ stroke <| setOpacity red 0.5 ] lines
+                    ]
+             )
+                ++ [ Canvas.shapes [ fill transparent, stroke black ]
+                        (case model.traced of
+                            [] ->
+                                []
+
+                            p :: ps ->
+                                [ path p (List.map lineTo ps) ]
+                        )
+                   ]
+            )
+        , Canvas.shapes
+            [ fill transparent
+            , stroke
+                (if model.epicycles == Nothing then
+                    blue
+
+                 else
+                    setOpacity blue 0.5
                 )
             ]
-        , shapes [ fill <| rgba 1 1 1 0, stroke black ]
             (case drawnToPeriodic model.drawn of
                 [] ->
                     []
@@ -204,3 +230,17 @@ view model =
                     [ path p (List.map lineTo ps) ]
             )
         ]
+
+
+setOpacity : Color -> Float -> Color
+setOpacity c a =
+    let
+        { red, green, blue } =
+            toRgba c
+    in
+    rgba red green blue a
+
+
+transparent : Color
+transparent =
+    rgba 1 1 1 0

@@ -1,6 +1,6 @@
 module Epicycles exposing (..)
 
-import Canvas exposing (Renderable, circle, lineTo, path, shapes)
+import Canvas exposing (Renderable, Shape, circle, lineTo, path)
 import Canvas.Settings exposing (fill, stroke)
 import Color
 
@@ -25,8 +25,16 @@ step vectors =
         vectors
 
 
-render : List Epicycle -> ( Renderable, ( Float, Float ) )
-render vectors =
+endpoint : List Epicycle -> ( Float, Float )
+endpoint vectors =
+    vectors
+        |> List.map (\{ x, y } -> ( x, y ))
+        |> List.unzip
+        |> (\( xs, ys ) -> ( List.sum xs, List.sum ys ))
+
+
+shapes : List Epicycle -> { lines : List Shape, circles : List Shape }
+shapes vectors =
     let
         folded =
             List.foldl
@@ -39,11 +47,9 @@ render vectors =
         line pos1 pos2 =
             path pos1 [ lineTo pos2 ]
     in
-    ( shapes [ fill <| Color.rgba 1 1 1 0, stroke Color.black ]
-        (List.map2 (\center { x, y } -> [ circle center (sqrt (x * x + y * y)), line center ( Tuple.first center + x, Tuple.second center + y ) ])
-            folded.centers
-            vectors
-            |> List.concat
-        )
-    , folded.canvasPos
-    )
+    List.map2 (\center { x, y } -> [ ( circle center (sqrt (x * x + y * y)), line center ( Tuple.first center + x, Tuple.second center + y ) ) ])
+        folded.centers
+        vectors
+        |> List.concat
+        |> List.unzip
+        |> (\( cs, ls ) -> { lines = ls, circles = cs })
