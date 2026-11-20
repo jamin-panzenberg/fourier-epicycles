@@ -21,7 +21,6 @@ import List.Extra
    fade trace out until just before loop
    check visibility to stop waiting for mouse up when page changes
    minify 0 Hz component?
-   find optimal sample count (current appraoch with modBy might be weird given the next lowest power of 2)
    sample uniformly from jump to end (drawing three sides of a square should give the same results as drawing four)
    multiple paths
    options to control speed, zoom, follow, disable circles
@@ -97,9 +96,21 @@ calculateEpicycles drawn width height =
         points =
             List.map (\( x, y ) -> { re = x - toFloat width / 2, im = y - toFloat height / 2 }) drawn
 
+        sampleIndicesToKeep =
+            points
+                |> List.indexedMap (\i p -> round (toFloat i * ((toFloat <| List.length points - 1) / (toFloat sampleCount - 1))))
+
         samples =
             points
-                |> List.Extra.removeIfIndex (\i -> modBy (List.length points // sampleCount) i /= 0)
+                |> List.indexedMap (\i p -> ( i, p ))
+                |> List.filterMap
+                    (\( i, p ) ->
+                        if List.member i sampleIndicesToKeep then
+                            Just p
+
+                        else
+                            Nothing
+                    )
                 |> List.take sampleCount
 
         sampleCount =
