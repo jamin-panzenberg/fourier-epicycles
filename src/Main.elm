@@ -1,7 +1,7 @@
 module Main exposing (main)
 
 import Browser
-import Browser.Events exposing (onAnimationFrame)
+import Browser.Events exposing (onAnimationFrame, onResize)
 import Canvas exposing (Point, group, lineTo, path, rect)
 import Canvas.Settings exposing (fill, stroke)
 import Canvas.Settings.Advanced exposing (transform, translate)
@@ -23,7 +23,6 @@ import List.Extra
    minify 0 Hz component?
    find optimal sample count (current appraoch with modBy might be weird given the next lowest power of 2)
    sample uniformly from jump to end (drawing three sides of a square should give the same results as drawing four)
-   make it fullscreen
    multiple paths
    options to control speed, zoom, follow, disable circles
    upload SVG
@@ -36,6 +35,8 @@ type alias Model =
     , isMouseDown : Bool
     , drawn : List ( Int, Int )
     , traced : List Point
+    , width : Int
+    , height : Int
     }
 
 
@@ -44,9 +45,10 @@ type Msg
     | MouseDown
     | MouseUp
     | MouseMoved { offsetX : Int, offsetY : Int }
+    | Resize Int Int
 
 
-main : Program () Model Msg
+main : Program { width : Int, height : Int } Model Msg
 main =
     Browser.element
         { init = init
@@ -58,12 +60,16 @@ main =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
+    let
+        resizeSub =
+            onResize (\w h -> Resize w h)
+    in
     case model.epicycles of
         Nothing ->
-            Sub.none
+            resizeSub
 
         Just epicycles ->
-            onAnimationFrame (\_ -> Tick epicycles)
+            Sub.batch [ resizeSub, onAnimationFrame (\_ -> Tick epicycles) ]
 
 
 square =
@@ -72,38 +78,24 @@ square =
         |> List.map (\( x, y ) -> { re = x * 100, im = y * 100 })
 
 
-init : flags -> ( Model, Cmd Msg )
-init _ =
+init : { width : Int, height : Int } -> ( Model, Cmd Msg )
+init { width, height } =
     ( { epicycles = Nothing
       , isMouseDown = False
       , drawn = []
       , traced = []
+      , width = width
+      , height = height
       }
     , Cmd.none
     )
 
 
-calculateEpicycles : List Point -> List Epicycle
-calculateEpicycles drawn =
+calculateEpicycles : List Point -> Int -> Int -> List Epicycle
+calculateEpicycles drawn width height =
     let
-        -- f x =
-        --     x
-        -- ( domainMin, domainMax ) =
-        --     ( -200, 200 )
-        -- sampleCount =
-        --     32
-        -- sampleDomain =
-        --     List.Extra.iterate
-        --         (\x ->
-        --             if x < domainMax then
-        --                 Just (x + (domainMax - domainMin) / (sampleCount - 1))
-        --             else
-        --                 Nothing
-        --         )
-        --         domainMin
         points =
-            -- square
-            List.map (\( x, y ) -> { re = x - width / 2, im = y - height / 2 }) drawn
+            List.map (\( x, y ) -> { re = x - toFloat width / 2, im = y - toFloat height / 2 }) drawn
 
         samples =
             points
@@ -136,9 +128,6 @@ calculateEpicycles drawn =
                     }
                 )
                 (List.sortBy (Tuple.second >> Complex.abs >> negate) withFreqs)
-
-        -- epicycles =
-        --     [ { x = -50, y = -30, rotationSpeed = -0.01 }, { x = 20, y = 100, rotationSpeed = 0.03 } ]
     in
     epicycles
 
@@ -153,7 +142,7 @@ update msg model =
             ( { model | isMouseDown = True, drawn = [], traced = [], epicycles = Nothing }, Cmd.none )
 
         MouseUp ->
-            ( { model | isMouseDown = False, epicycles = Just <| calculateEpicycles (drawnToPeriodic model.drawn) }, Cmd.none )
+            ( { model | isMouseDown = False, epicycles = Just <| calculateEpicycles (drawnToPeriodic model.drawn) model.width model.height }, Cmd.none )
 
         MouseMoved { offsetX, offsetY } ->
             if model.isMouseDown then
@@ -161,6 +150,9 @@ update msg model =
 
             else
                 ( model, Cmd.none )
+
+        Resize w h ->
+            ( { model | width = w, height = h, drawn = [], traced = [], epicycles = Nothing }, Cmd.none )
 
 
 mouseMoveDecoder : Json.Decode.Decoder Msg
@@ -175,20 +167,12 @@ drawnToPeriodic drawn =
     List.map (\( x, y ) -> ( toFloat x, toFloat y )) (drawn ++ List.take 1 drawn)
 
 
-width =
-    500
-
-
-height =
-    500
-
-
 view : Model -> Html Msg
 view model =
-    Canvas.toHtml ( width, height )
+    Canvas.toHtml ( model.width, model.height )
         [ onMouseDown MouseDown, onMouseUp MouseUp, on "mousemove" mouseMoveDecoder ]
-        [ Canvas.shapes [ fill Color.white ] [ rect ( 0, 0 ) width height ]
-        , group [ transform [ translate (width / 2) (height / 2) ] ]
+        [ Canvas.shapes [ fill Color.white ] [ rect ( 0, 0 ) (toFloat model.width) (toFloat model.height) ]
+        , group [ transform [ translate (toFloat model.width / 2) (toFloat model.height / 2) ] ]
             ((case model.epicycles of
                 Nothing ->
                     []
