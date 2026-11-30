@@ -20,7 +20,6 @@ import List.Extra
 {- TODO
    fade trace out until just before loop
    check visibility to stop waiting for mouse up when page changes
-   minify 0 Hz component?
    sample uniformly from jump to end (drawing three sides of a square should give the same results as drawing four)
    multiple paths
    options to control speed, zoom, follow, disable circles
@@ -153,7 +152,14 @@ update msg model =
             ( { model | isMouseDown = True, drawn = [], traced = [], epicycles = Nothing }, Cmd.none )
 
         MouseUp ->
-            ( { model | isMouseDown = False, epicycles = Just <| calculateEpicycles (drawnToPeriodic model.drawn) model.width model.height }, Cmd.none )
+            let
+                newEpicycles =
+                    calculateEpicycles (drawnToPeriodic model.drawn) model.width model.height
+
+                ( zeroFreq, rest ) =
+                    List.partition (\e -> e.rotationSpeed == 0) newEpicycles
+            in
+            ( { model | isMouseDown = False, epicycles = Just <| zeroFreq ++ rest }, Cmd.none )
 
         MouseMoved { offsetX, offsetY } ->
             if model.isMouseDown then
@@ -188,13 +194,18 @@ view model =
                 Nothing ->
                     []
 
-                Just epicycles ->
+                Just [] ->
+                    []
+
+                Just (zeroFreq :: epicycles) ->
                     let
                         { circles, lines } =
                             Epicycles.shapes epicycles
                     in
-                    [ Canvas.shapes [ fill transparent, stroke <| setOpacity black 0.5 ] circles
-                    , Canvas.shapes [ stroke <| setOpacity red 0.5 ] lines
+                    [ group [ transform [ translate zeroFreq.x zeroFreq.y ] ]
+                        [ Canvas.shapes [ fill transparent, stroke <| setOpacity black 0.5 ] circles
+                        , Canvas.shapes [ stroke <| setOpacity red 0.5 ] lines
+                        ]
                     ]
              )
                 ++ [ Canvas.shapes [ fill transparent, stroke black ]
